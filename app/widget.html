@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shopify Orders + Draft Orders</title>
+  <style>
+    body { font-family: system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial; margin:0; background:#fff; color:#111827; }
+    .wrap { padding:12px; }
+    .card { border:1px solid #e5e7eb; background:#fff; border-radius:12px; }
+    .card-header { display:flex; align-items:center; gap:.5rem; padding:12px 12px 0 12px; }
+    .title { font-weight:600; }
+    .card-body { padding:12px; }
+    .search { margin:8px 0 12px; position:relative; }
+    .search input { width:100%; padding:10px 12px 10px 36px; border:1px solid #e5e7eb; border-radius:10px; font-size:14px; }
+    .search svg { position:absolute; top:50%; left:10px; transform:translateY(-50%); }
+    .small { font-size:12px; color:#6b7280; }
+    .section-title { margin:10px 0 6px; font-weight:600; color:#374151; }
+
+    table { width:100%; border-collapse:collapse; }
+    th, td { text-align:left; font-size:13px; padding:8px 4px; }
+    th { color:#6b7280; font-weight:600; border-bottom:1px solid #f3f4f6; }
+    tr + tr td { border-top:1px solid #f3f4f6; }
+    .right { text-align:right; }
+    a { color:#2563eb; text-decoration:none; }
+
+    .empty { color:#6b7280; padding:8px 0; }
+    .status { display:inline-flex; align-items:center; border-radius:999px; padding:2px 8px; font-size:12px; }
+    .ok { background:#ecfdf5; color:#065f46; }
+    .warn { background:#fff7ed; color:#92400e; }
+    .muted { background:#f3f4f6; color:#374151; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="card-header">
+        <div class="title">Shopify Orders-Ticket</div>
+      </div>
+      <div class="card-body">
+        <div class="search">
+          <svg width="18" height="18" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-3.5-3.5"/></svg>
+          <input id="q" placeholder="Search for order, status" />
+        </div>
+        <div class="small" id="who"></div>
+
+        <div class="section">
+          <div class="section-title">Orders</div>
+          <table>
+            <thead>
+              <tr>
+                <th>Order</th>
+                <th>Created</th>
+                <th class="right">Total</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="ordersBody"></tbody>
+          </table>
+          <div id="ordersEmpty" class="empty" style="display:none">No orders found.</div>
+        </div>
+
+        <div class="section" style="margin-top:14px">
+          <div class="section-title">Draft Orders</div>
+          <table>
+            <thead>
+              <tr>
+                <th>Order</th>
+                <th>Created</th>
+                <th class="right">Total</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="draftsBody"></tbody>
+          </table>
+          <div id="draftsEmpty" class="empty" style="display:none">No draft orders found.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://js.zohostatic.com/support/developer_sdk/v1/js/ZohoDeskClientSDK.min.js"></script>
+  <script>
+    const $ = (s)=>document.querySelector(s);
+
+    let ORDERS=[], DRAFTS=[];
+
+    function fmtMoney(v){ if(v==null||v==="") return ""; const n=Number(v); if(isNaN(n)) return v; return "$"+n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
+    function fmtDate(str){ if(!str) return ""; const d=new Date(str); return String(d)==="Invalid Date"?str:d.toLocaleDateString(undefined,{day:"2-digit",month:"short",year:"numeric"}); }
+    function pill(text){
+      const t=(text||"").toLowerCase();
+      let cls="muted";
+      if (t.includes("fulfill") || t.includes("paid") || t.includes("complete")) cls="ok";
+      else if (t.includes("cancel") || t.includes("refund")) cls="warn";
+      return `<span class="status ${cls}">${text||""}</span>`;
+    }
+
+    function renderOrders(list){
+      const body=$("#ordersBody"); body.innerHTML="";
+      if (!list.length){ $("#ordersEmpty").style.display="block"; return; }
+      $("#ordersEmpty").style.display="none";
+      body.innerHTML = list.map(o=>{
+        const id=o.id;
+        const number=(o.name&&String(o.name).startsWith("#"))?o.name:"#"+(o.name||o.order_number||id);
+        return `<tr>
+          <td><a href="https://shopsolarkits.myshopify.com/admin/orders/${id}" target="_blank">${number}</a></td>
+          <td>${fmtDate(o.created_at)}</td>
+          <td class="right">${fmtMoney(o.total_price)}</td>
+          <td>${pill(o.financial_status || o.fulfillment_status || "")}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    function renderDrafts(list){
+      const body=$("#draftsBody"); body.innerHTML="";
+      if (!list.length){ $("#draftsEmpty").style.display="block"; return; }
+      $("#draftsEmpty").style.display="none";
+      body.innerHTML = list.map(d=>{
+        return `<tr>
+          <td><a href="${d.adminUrl}" target="_blank">${d.name}</a></td>
+          <td>${fmtDate(d.createdAt || d.updatedAt)}</td>
+          <td class="right">${fmtMoney(d.total)}</td>
+          <td>${pill(d.status || "OPEN")}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    function applyFilter(){
+      const q=($("#q").value||"").trim().toLowerCase();
+      const o=!q?ORDERS:ORDERS.filter(x=>String(x.name||x.order_number||x.id).toLowerCase().includes(q)||String(x.financial_status||x.fulfillment_status||"").toLowerCase().includes(q));
+      const d=!q?DRAFTS:DRAFTS.filter(x=>String(x.name||"").toLowerCase().includes(q)||String(x.status||"").toLowerCase().includes(q));
+      renderOrders(o); renderDrafts(d);
+    }
+    $("#q").addEventListener("input", applyFilter);
+
+    async function postJSON(path, body){
+      const res = await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+      if(!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+
+    async function getEmail() {
+      const findEmail=(v)=>{ if(!v) return ""; if(typeof v==="string") return /.+@.+\..+/.test(v)?v:""; if(typeof v==="object"){ if(typeof v.email==="string"&&/.+@.+\..+/.test(v.email)) return v.email; for(const k in v){const d=findEmail(v[k]); if(d) return d;} } return ""; };
+      try{
+        await ZOHODESK.extension.onload();
+        let r = await ZOHODESK.get("ticket.email").catch(()=>null); let e=findEmail(r); if(e) return e;
+        r = await ZOHODESK.get("ticket.contact").catch(()=>null); e=findEmail(r); if(e) return e;
+        r = await ZOHODESK.get("ticket").catch(()=>null); e=findEmail(r); if(e) return e;
+      }catch(_){}
+      const qs=new URLSearchParams(location.search); return (qs.get("email")||"").trim();
+    }
+
+    (async function init(){
+      const email = (await getEmail()).trim().toLowerCase();
+      $("#who").textContent = email ? `Requester: ${email}` : "";
+      if (!email) { renderOrders([]); renderDrafts([]); return; }
+
+      try { const o = await postJSON("/server/orders", { email }); ORDERS = o.orders || []; } catch { ORDERS = []; }
+      try { const d = await postJSON("/server/drafts", { email }); DRAFTS = d.drafts || []; } catch { DRAFTS = []; }
+
+      applyFilter();
+    })();
+  </script>
+</body>
+</html>
