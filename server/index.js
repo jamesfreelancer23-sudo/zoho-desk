@@ -78,12 +78,25 @@ process.env.PWD = process.env.PWD || process.cwd();
 const expressApp = express();
 const DEV_PORT = 5000; // used only locally; Render sets process.env.PORT below
 
-if (moduleSupport) {
-  const devMiddleware = require("webpack-dev-middleware");
-  const webpack = require("webpack");
-  const getWebpackConfig = require("../webpack.config.js");
-  const compiler = webpack(getWebpackConfig("development"));
-  expressApp.use(devMiddleware(compiler, { publicPath: "/app/" }));
+// 👉 Load webpack dev middleware ONLY in development (not on Render)
+const IS_PROD = process.env.NODE_ENV === "production";
+if (moduleSupport && !IS_PROD) {
+  try {
+    const devMiddleware = require("webpack-dev-middleware");
+    const webpack = require("webpack");
+    const getWebpackConfig = require("../webpack.config.js");
+    const compiler = webpack(getWebpackConfig("development"));
+    expressApp.use(devMiddleware(compiler, { publicPath: "/app/" }));
+    console.log(chalk.cyan("Dev middleware enabled (webpack hot reloading)."));
+  } catch (e) {
+    console.warn(
+      chalk.yellow(
+        "Skipping dev middleware: webpack-dev-middleware/webpack not installed. This is fine in production."
+      )
+    );
+  }
+} else {
+  console.log(chalk.cyan("Production mode — dev middleware disabled."));
 }
 
 expressApp.set("port", DEV_PORT);
