@@ -263,6 +263,13 @@ expressApp.listen(PORT, "0.0.0.0", () => {
   console.log(chalk.green(`✅ Server running on port ${PORT}`));
 });
 
+process.on("unhandledRejection", (reason) => {
+  console.error("UnhandledRejection:", reason);
+});
+process.on("uncaughtException", (err) => {
+  console.error("UncaughtException:", err);
+});
+
 /* =======================================================================
    Utils
    ======================================================================= */
